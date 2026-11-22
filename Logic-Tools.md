@@ -232,12 +232,16 @@ the same result (an AND with a 0 input, a priority encoder whose highest input i
 with J = 1 and K = 0).
 
 **Transistors** are simulated at switch level: while an nMOS, pMOS or transmission gate conducts,
-the nets on its two channel pins are one net. CMOS gates built from transistors simulate and get
-truth tables; a short from VDD to ground through them is reported as contention, and a switch whose
-control is unknown between nets at different values as a possible short.
+the nets on its two channel pins are one net. Supplies and inputs (VDD, ground, constants, input
+pins) are ideal sources: a net switched onto one takes its value, the rail itself never changes,
+and two nets switched onto the same rail stay separate. A switch whose control is X may or may not
+conduct, and a net is X if it could change its value. CMOS gates built from transistors simulate
+and get truth tables; a short from VDD to ground through them is reported as contention, and
+switches with unknown controls between nets at different values as a possible short.
 
-Every part is simulated except the ROM (the library stores no contents for it) and the generic
-block. Where the library does not fix a behaviour, the simulator chooses:
+Every part is simulated except the generic block. A ROM reads its `contents` property: hex words
+from address 0 separated by spaces or commas (`0x`, `0b` and `0d` prefixes also work, and `4*FF`
+repeats a word); addresses past the list read 0. Where the library does not fix a behaviour, the simulator chooses:
 
 | Part | Behaviour |
 |---|---|
@@ -293,6 +297,41 @@ orders them, and `outputs` picks the outputs. Rows where an output is X or Z are
 `unknown` and shown as `x` on the map. A circuit whose outputs depend on flip-flops, latches or
 parts that are not simulated is refused, since its table would describe one state rather than a
 function.
+
+### State tables
+
+```ts
+import { stateTable, outputFunctions } from "./src/logic/analyze";
+
+const t = stateTable(c);          // present state and inputs -> flip-flop inputs and outputs
+outputFunctions(t);               // F0_d = ..., F1_d = ..., Y = ...: the next-state equations
+```
+
+For a synchronous circuit, `stateTable` cuts every flip-flop (and latch or register) open: its Q
+output becomes an input of the table, the present state (`F0_q`), and each of its other inputs
+except the clock becomes an output (`F0_d`, or `F0_j` and `F0_k`); Q' is computed from Q. The
+table's inputs are the present state, most significant first, followed by the circuit's inputs.
+`outputFunctions` then gives the minimal next-state (excitation) and output equations with their
+Karnaugh maps, which is how a finite state machine's logic is designed or checked.
+
+`sim.tick()` runs one clock cycle on every clock part (or `sim.tick("CLK")` on one).
+
+### Comparing two circuits
+
+```ts
+import { compareCircuits } from "./src/logic/analyze";
+
+const r = compareCircuits(extractCircuit(drawing), extractCircuit(compileSpec(source).doc!));
+r.equal;          // true when they compute the same thing
+r.mismatches;     // [{ inputs: { a: 1, b: 1, cin: 0 }, output: "cout", a: 0, b: 1, cycle: 0 }, ...]
+```
+
+Checks a drawing against a reference (another drawing, or the DSpec it should implement). Inputs
+and outputs are matched by name, and names only one side has are listed in `onlyA` and `onlyB`.
+Circuits without state are compared on every input combination (up to `maxInputBits`, 16 by
+default); circuits with state are run side by side from 0 on seeded random inputs for `cycles`
+clock cycles (500 by default), with the inputs named in `resets` held at 1 for the first two.
+Each mismatch is a counterexample: the inputs, the output and both values.
 
 ## Checking a drawing
 
